@@ -1,0 +1,535 @@
+import pygame
+import sys
+import random
+import threading
+import re
+from difflib import SequenceMatcher
+from threading import Lock
+
+# 线程锁，解决语音识别线程安全问题
+data_lock = Lock() 
+
+# 语音识别支持
+try:
+    import speech_recognition as sr
+    VOICE_AVAILABLE = True
+except:
+    VOICE_AVAILABLE = False
+
+# 多语言文本库（补全所有缺失的国际化文本）
+LANGUAGES = {
+    'zh_CN': {
+        'title': '背诵海洋公园',
+        'sentence': '句子',
+        'stage_show': '显示原文',
+        'stage_hide': '隐藏原文',
+        'current_sentence': '当前句子：',
+        'your_input': '你的输入：',
+        'hint': '回车提交 退格删除 V语音输入 123道具 S商店 L切换语言 F11全屏',
+        'coins': '金币',
+        'items': '道具',
+        'show_original': '显示原文',
+        'reveal_first': '显示首字',
+        'coin_boost': '金币加成',
+        'shop_title': '商店',
+        'shop_items': ['1 显示原文(1次): 20金币', '2 显示首字(1次): 5金币', '3 金币加成(永久): 50金币'],
+        'shop_close': '按 S 关闭商店',
+        'listening': '正在聆听...',
+        'first_round': '第一轮',
+        'second_round': '第二轮',
+        'correct': '正确',
+        'incorrect': '错误',
+        'get_coins': '获得',
+        'text_hidden': '(原文已隐藏，请凭记忆输入)',
+        'no_detection': '未检测到输入',
+        'language': '语言',
+        'no_item': '无此道具，按S打开商店购买',
+        'buy_success': '购买成功：',
+        'coin_not_enough': '金币不足，无法购买',
+        'item_used': '已使用：',
+        'voice_unavailable': '语音不可用或正在识别中',
+        'voice_result': '识别结果：',
+        'voice_fail': '语音识别失败：',
+        'coin_boost_limit': '金币加成已达上限，无法重复购买'
+    },
+    'zh_TW': {
+        'title': '背誦海洋公園',
+        'sentence': '句子',
+        'stage_show': '顯示原文',
+        'stage_hide': '隱藏原文',
+        'current_sentence': '目前句子：',
+        'your_input': '你的輸入：',
+        'hint': 'Enter 提交 Backspace 刪除 V 語音輸入 123 道具 S 商店 L 切換語言 F11 全螢幕',
+        'coins': '金幣',
+        'items': '道具',
+        'show_original': '顯示原文',
+        'reveal_first': '顯示首字',
+        'coin_boost': '金幣加成',
+        'shop_title': '商店',
+        'shop_items': ['1 顯示原文(1次): 20金幣', '2 顯示首字(1次): 5金幣', '3 金幣加成(永久): 50金幣'],
+        'shop_close': '按 S 關閉商店',
+        'listening': '正在聆聽...',
+        'first_round': '第一輪',
+        'second_round': '第二輪',
+        'correct': '正確',
+        'incorrect': '錯誤',
+        'get_coins': '獲得',
+        'text_hidden': '(原文已隱藏，請憑記憶輸入)',
+        'no_detection': '未偵測到輸入',
+        'language': '語言',
+        'no_item': '無此道具，按S打開商店購買',
+        'buy_success': '購買成功：',
+        'coin_not_enough': '金幣不足，無法購買',
+        'item_used': '已使用：',
+        'voice_unavailable': '語音不可用或正在識別中',
+        'voice_result': '識別結果：',
+        'voice_fail': '語音識別失敗：',
+        'coin_boost_limit': '金幣加成已達上限，無法重複購買'
+    },
+    'en_US': {
+        'title': 'Recite Ocean Park',
+        'sentence': 'Sentence',
+        'stage_show': 'Show Original',
+        'stage_hide': 'Hide Original',
+        'current_sentence': 'Current Sentence:',
+        'your_input': 'Your Input:',
+        'hint': 'Enter submit | Backspace edit | V voice | 123 items | S shop | L language | F11 fullscreen',
+        'coins': 'Coins',
+        'items': 'Items',
+        'show_original': 'Show Original',
+        'reveal_first': 'Reveal First',
+        'coin_boost': 'Coin Boost',
+        'shop_title': 'Shop',
+        'shop_items': ['1 Show Original (1x): 20 Coins', '2 Reveal First (1x): 5 Coins', '3 Coin Boost (permanent): 50 Coins'],
+        'shop_close': 'Press S to close shop',
+        'listening': 'Listening...',
+        'first_round': 'Round 1',
+        'second_round': 'Round 2',
+        'correct': 'Correct',
+        'incorrect': 'Incorrect',
+        'get_coins': 'Get',
+        'text_hidden': '(Text hidden, type from memory)',
+        'no_detection': 'No input detected',
+        'language': 'Language',
+        'no_item': 'No such item, press S to open shop',
+        'buy_success': 'Bought: ',
+        'coin_not_enough': 'Not enough coins',
+        'item_used': 'Used: ',
+        'voice_unavailable': 'Voice unavailable or already listening',
+        'voice_result': 'Result: ',
+        'voice_fail': 'Voice failed: ',
+        'coin_boost_limit': 'Coin boost already maxed, cannot buy again'
+    },
+    'ja_JP': {
+        'title': 'オーシャンパーク暗誦',
+        'sentence': '文',
+        'stage_show': '原文表示',
+        'stage_hide': '原文非表示',
+        'current_sentence': '現在の文：',
+        'your_input': 'あなたの入力：',
+        'hint': 'Enter送信 | Backspace編集 | V音声入力 | 123アイテム | S店 | L言語 | F11全画面',
+        'coins': 'コイン',
+        'items': 'アイテム',
+        'show_original': '原文表示',
+        'reveal_first': '最初の文字',
+        'coin_boost': 'コインアップ',
+        'shop_title': 'ショップ',
+        'shop_items': ['1 原文表示(1回):20コイン', '2 最初の文字(1回):5コイン', '3 コインアップ(永久):50コイン'],
+        'shop_close': 'Sで閉じる',
+        'listening': '聞いています...',
+        'first_round': 'ラウンド1',
+        'second_round': 'ラウンド2',
+        'correct': '正解',
+        'incorrect': '不正解',
+        'get_coins': '獲得',
+        'text_hidden': '(原文非表示、記憶で入力)',
+        'no_detection': '入力なし',
+        'language': '言語',
+        'no_item': 'アイテムがありません、Sでショップを開く',
+        'buy_success': '購入成功：',
+        'coin_not_enough': 'コインが足りません',
+        'item_used': '使用しました：',
+        'voice_unavailable': '音声入力不可、または聞いています',
+        'voice_result': '認識結果：',
+        'voice_fail': '音声認識失敗：',
+        'coin_boost_limit': 'コインアップは上限に達しました'
+    }
+}
+
+# 语言与语音识别码映射
+LANG_TO_VOICE_CODE = {
+    'zh_CN': 'zh-CN',
+    'zh_TW': 'zh-TW',
+    'en_US': 'en-US',
+    'ja_JP': 'ja-JP'
+}
+
+# 全局设置
+WIDTH, HEIGHT = 900, 500
+current_language = 'zh_CN'
+is_fullscreen = False
+
+# 跨平台兼容字体列表（优先匹配系统支持的中文字体）
+FONT_PRIORITY = ['SimHei', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Arial Unicode MS']
+
+def get_text(key):
+    """获取当前语言的文本，兜底默认简体中文"""
+    return LANGUAGES.get(current_language, LANGUAGES['zh_CN']).get(key, key)
+
+# 背诵文本库
+passage = [
+    "A trip to Ocean Park is always a lot of fun.",
+    "You can ride on the cable cars and see the great views.",
+    "You can visit the aquarium and watch the fish there.",
+    "Everyone enjoys seeing the dolphins perform tricks at the Dolphin Show.",
+    "Seeing the pandas is wonderful as they are so cute.",
+    "There are many fun rides to go on and other things to do and see.",
+    "You will enjoy your trip to Ocean Park."
+]
+
+# 游戏状态（全部移到main函数内初始化，避免全局污染）
+# 工具函数
+def normalize_text(s):
+    """修复正则，支持中文/日文/英文，只过滤标点和空白"""
+    if not s:
+        return ""
+    s = s.lower()
+    # 保留Unicode字母、数字、中日韩文字，过滤标点和空白
+    s = re.sub(r"[^\w\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]", "", s, flags=re.UNICODE)
+    return s
+
+def similarity(a, b):
+    return SequenceMatcher(None, a, b).ratio()
+
+def choose_new_sentence(current_idx):
+    """避免全局变量，传入当前索引，返回新索引"""
+    if len(passage) <= 1:
+        return current_idx
+    new_idx = current_idx
+    while new_idx == current_idx:
+        new_idx = random.randrange(len(passage))
+    return new_idx
+
+def get_first_hint_text(text, lang):
+    """根据语言适配首字提示逻辑"""
+    if lang in ['zh_CN', 'zh_TW', 'ja_JP']:
+        # 中日文取前2个字符
+        first_part = text[:2]
+        mask_len = max(1, len(text) - 2)
+        return first_part + " " + "■" * mask_len
+    else:
+        # 英文取前2个单词
+        words = text.split()
+        if len(words) <= 2:
+            return text
+        first_part = " ".join(words[:2])
+        mask_len = max(1, len(words) - 2)
+        return first_part + " " + "□" * mask_len
+
+def wrap_text(text, x, y, max_w, font, color=(255,255,255)):
+    """优化换行：英文按单词换行，中日文按字符换行"""
+    if not text:
+        return y
+    # 判断是否是英文为主的文本
+    is_english = re.match(r'^[a-zA-Z0-9\s\.,!?]+$', text) is not None
+    
+    if is_english:
+        # 英文按单词换行
+        words = text.split()
+        cur_line = ""
+        for word in words:
+            test_line = cur_line + (" " if cur_line else "") + word
+            if font.size(test_line)[0] > max_w:
+                screen.blit(font.render(cur_line, True, color), (x, y))
+                y += font.get_height() + 4
+                cur_line = word
+            else:
+                cur_line = test_line
+        if cur_line:
+            screen.blit(font.render(cur_line, True, color), (x, y))
+            y += font.get_height() + 4
+    else:
+        # 中日文按字符换行
+        cur = ""
+        for ch in text:
+            test = cur + ch
+            if font.size(test)[0] > max_w:
+                screen.blit(font.render(cur, True, color), (x, y))
+                y += font.get_height() + 4
+                cur = ch
+            else:
+                cur = test
+        if cur:
+            screen.blit(font.render(cur, True, color), (x, y))
+            y += font.get_height() + 4
+    return y
+
+# 语音识别（修复线程安全、多语言适配）
+def listen_in_thread():
+    global typed_text, message, voice_listening
+    voice_code = LANG_TO_VOICE_CODE.get(current_language, 'en-US')
+    try:
+        r = sr.Recognizer()
+        with sr.Microphone() as source:
+            r.adjust_for_ambient_noise(source, duration=0.5)
+            with data_lock:
+                message = get_text('listening')
+            audio = r.listen(source, timeout=6, phrase_time_limit=8)
+        result = r.recognize_google(audio, language=voice_code)
+        with data_lock:
+            typed_text = result
+            message = f"{get_text('voice_result')}{result}"
+    except Exception as e:
+        with data_lock:
+            message = f"{get_text('voice_fail')}{str(e)}"
+    finally:
+        with data_lock:
+            voice_listening = False
+
+def start_listening():
+    if not VOICE_AVAILABLE:
+        return False
+    t = threading.Thread(target=listen_in_thread, daemon=True)
+    t.start()
+    return True
+
+# 主程序
+def main():
+    global screen, clock, font, big_font
+    global current_language, is_fullscreen
+    # 游戏状态全部在main内初始化，每次启动游戏重置
+    current_index = random.randrange(len(passage))
+    attempt_stage = 0
+    typed_text = ""
+    message = ""
+    coins = 0
+    coin_multiplier = 1
+    inventory = {"show_original": 0, "reveal_first": 0, "coin_boost": 0}
+    show_original_override = False
+    reveal_first_used = False
+    voice_listening = False
+    shop_open = False
+    coin_boost_maxed = False  # 限制永久加成只能买一次
+
+    # pygame初始化
+    pygame.init()
+    # 窗口模式适配
+    if is_fullscreen:
+        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN | pygame.SCALED)
+    else:
+        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.RESIZABLE)
+    pygame.display.set_caption(get_text('title'))
+    clock = pygame.time.Clock()
+
+    # 跨平台字体适配
+    available_fonts = pygame.font.get_fonts()
+    selected_font = None
+    for font_name in FONT_PRIORITY:
+        if font_name.lower() in available_fonts:
+            selected_font = font_name
+            break
+    if not selected_font:
+        selected_font = pygame.font.get_default_font()
+
+    # 初始化字体
+    font = pygame.font.SysFont(selected_font, 20)
+    big_font = pygame.font.SysFont(selected_font, 32)
+
+    # 初始化提示语
+    message = get_text('hint')
+
+    running = True
+    while running:
+        # 线程安全：读取共享数据前加锁
+        with data_lock:
+            current_typed = typed_text
+            current_message = message
+            current_voice_listening = voice_listening
+
+        # 事件处理
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+
+            elif event.type == pygame.KEYDOWN:
+                # 商店打开时，只响应关闭商店和购买按键，屏蔽其他操作
+                if shop_open:
+                    if event.key == pygame.K_s:
+                        shop_open = not shop_open
+                    elif event.key == pygame.K_1:
+                        # 购买显示原文
+                        if coin_boost_maxed:
+                            message = get_text('coin_boost_limit')
+                        elif coins >= 20:
+                            coins -= 20
+                            inventory['show_original'] += 1
+                            message = f"{get_text('buy_success')}{get_text('show_original')}"
+                        else:
+                            message = get_text('coin_not_enough')
+                    elif event.key == pygame.K_2:
+                        # 购买显示首字
+                        if coins >= 5:
+                            coins -= 5
+                            inventory['reveal_first'] += 1
+                            message = f"{get_text('buy_success')}{get_text('reveal_first')}"
+                        else:
+                            message = get_text('coin_not_enough')
+                    elif event.key == pygame.K_3:
+                        # 购买金币加成，限制只能买一次
+                        if coin_boost_maxed:
+                            message = get_text('coin_boost_limit')
+                        elif coins >= 50:
+                            coins -= 50
+                            coin_multiplier += 1
+                            coin_boost_maxed = True
+                            message = f"{get_text('buy_success')}{get_text('coin_boost')}"
+                        else:
+                            message = get_text('coin_not_enough')
+                    continue
+
+                # 非商店模式的正常按键处理
+                # 语言切换 L
+                if event.key == pygame.K_l:
+                    langs = ['zh_CN','zh_TW','en_US','ja_JP']
+                    idx = langs.index(current_language)
+                    current_language = langs[(idx+1)%4]
+                    pygame.display.set_caption(get_text('title'))
+                    message = f"{get_text('language')}: {current_language}"
+                # 全屏 F11
+                elif event.key == pygame.K_F11:
+                    is_fullscreen = not is_fullscreen
+                    if is_fullscreen:
+                        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN | pygame.SCALED)
+                    else:
+                        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.RESIZABLE)
+                # 语音 V
+                elif event.key == pygame.K_v:
+                    if VOICE_AVAILABLE and not current_voice_listening:
+                        start_listening()
+                    else:
+                        message = get_text('voice_unavailable')
+                # 商店 S
+                elif event.key == pygame.K_s:
+                    shop_open = not shop_open
+                # 道具使用 123
+                elif event.key == pygame.K_1:
+                    if inventory['show_original'] > 0:
+                        inventory['show_original'] -= 1
+                        show_original_override = True
+                        message = f"{get_text('item_used')}{get_text('show_original')}"
+                    else:
+                        message = get_text('no_item')
+                elif event.key == pygame.K_2:
+                    if inventory['reveal_first'] > 0:
+                        inventory['reveal_first'] -= 1
+                        reveal_first_used = True
+                        message = f"{get_text('item_used')}{get_text('reveal_first')}"
+                    else:
+                        message = get_text('no_item')
+                elif event.key == pygame.K_3:
+                    message = get_text('coin_boost_limit')
+                # 输入控制
+                elif event.key == pygame.K_BACKSPACE:
+                    typed_text = typed_text[:-1]
+                elif event.key == pygame.K_RETURN:
+                    # 提交答案逻辑
+                    user = normalize_text(typed_text)
+                    correct = normalize_text(passage[current_index])
+                    if not user:
+                        message = get_text('no_detection')
+                    else:
+                        score = similarity(user, correct)
+                        is_correct = score >= 0.6
+                        if attempt_stage == 0:
+                            if is_correct:
+                                reward = 2 * coin_multiplier
+                                coins += reward
+                                message = f"{get_text('first_round')}：{get_text('correct')}！{get_text('get_coins')} {reward} {get_text('coins')}"
+                            else:
+                                message = f"{get_text('first_round')}：已提交，進入{get_text('second_round')}"
+                            attempt_stage = 1
+                            show_original_override = False
+                            reveal_first_used = False
+                            typed_text = ""
+                        else:
+                            if is_correct:
+                                reward = 10 * coin_multiplier
+                                coins += reward
+                                message = f"{get_text('second_round')}：{get_text('correct')}！{get_text('get_coins')} {reward} {get_text('coins')}"
+                            else:
+                                message = f"{get_text('second_round')}：{get_text('incorrect')}"
+                            current_index = choose_new_sentence(current_index)
+                            attempt_stage = 0
+                            typed_text = ""
+                # 普通字符输入
+                else:
+                    if hasattr(event, 'unicode') and event.unicode:
+                        typed_text += event.unicode
+
+        # 绘制背景
+        screen.fill((20, 30, 70))
+
+        # 标题与状态
+        title = big_font.render(get_text('title'), True, (255, 220, 100))
+        screen.blit(title, (20, 20))
+        status = font.render(f"{get_text('sentence')} {current_index + 1} / {len(passage)}    {get_text('language')}: {current_language}", True, (200, 220, 255))
+        screen.blit(status, (20, 80))
+
+        # 句子显示
+        y_text = 120
+        if attempt_stage == 0 or show_original_override:
+            y_text = wrap_text(passage[current_index], 20, y_text, 640, font, (180, 255, 180))
+        else:
+            if reveal_first_used:
+                hint_text = get_first_hint_text(passage[current_index], current_language)
+                y_text = wrap_text(hint_text, 20, y_text, 640, font, (200, 200, 200))
+            else:
+                y_text = wrap_text(get_text('text_hidden'), 20, y_text, 640, font)
+
+        # 输入框
+        screen.blit(font.render(get_text('your_input'), True, (220, 220, 220)), (20, 240))
+        screen.blit(font.render(current_typed, True, (255, 255, 255)), (20, 270))
+
+        # 提示消息
+        screen.blit(font.render(current_message, True, (255, 200, 200)), (20, 320))
+        screen.blit(font.render(get_text('hint'), True, (200, 200, 220)), (20, 360))
+
+        # 金币与道具栏
+        screen.blit(font.render(f"{get_text('coins')}: {coins}", True, (255, 215, 0)), (700, 20))
+        inv_y = 60
+        screen.blit(font.render(f"{get_text('items')}:", True, (200, 255, 255)), (700, inv_y))
+        inv_y += 30
+        screen.blit(font.render(f"1 {get_text('show_original')} ×{inventory['show_original']}", True, (220, 220, 220)), (700, inv_y))
+        inv_y += 26
+        screen.blit(font.render(f"2 {get_text('reveal_first')} ×{inventory['reveal_first']}", True, (220, 220, 220)), (700, inv_y))
+        inv_y += 26
+        screen.blit(font.render(f"3 {get_text('coin_boost')} ×{inventory['coin_boost']}", True, (220, 220, 220)), (700, inv_y))
+
+        # 商店界面
+        if shop_open:
+            overlay = pygame.Surface((WIDTH - 100, HEIGHT - 100))
+            overlay.set_alpha(230)
+            overlay.fill((40, 40, 60))
+            screen.blit(overlay, (50, 50))
+            shop_title = big_font.render(get_text('shop_title'), True, (255, 255, 255))
+            screen.blit(shop_title, (80, 80))
+            shop_items = get_text('shop_items')
+            screen.blit(font.render(shop_items[0], True, (200, 200, 200)), (80, 150))
+            screen.blit(font.render(shop_items[1], True, (200, 200, 200)), (80, 180))
+            screen.blit(font.render(shop_items[2], True, (200, 200, 200)), (80, 210))
+            screen.blit(font.render(get_text('shop_close'), True, (200, 200, 200)), (80, 260))
+
+        # 语音状态
+        if current_voice_listening:
+            screen.blit(font.render(get_text('listening'), True, (100, 255, 100)), (20, 400))
+
+        pygame.display.flip()
+        clock.tick(30)
+
+    # 安全退出
+    pygame.quit()
+    sys.exit()
+
+if __name__ == "__main__":
+    main()
+     
